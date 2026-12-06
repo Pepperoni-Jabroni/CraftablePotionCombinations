@@ -1,83 +1,84 @@
 package pepjebs.craftablepotioncombinations.recipe;
 
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.recipe.RecipeSerializer;
-import net.minecraft.recipe.SpecialCraftingRecipe;
-import net.minecraft.recipe.book.CraftingRecipeCategory;
-import net.minecraft.recipe.input.CraftingRecipeInput;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.util.collection.DefaultedList;
-import net.minecraft.world.World;
-import pepjebs.craftablepotioncombinations.CraftablePotionCombinationsMod;
+import com.mojang.serialization.MapCodec;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CustomRecipe;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public class CraftablePotionCombinationCraftingRecipe extends SpecialCraftingRecipe {
+public class CraftablePotionCombinationCraftingRecipe extends CustomRecipe {
 
-    public CraftablePotionCombinationCraftingRecipe(CraftingRecipeCategory category) {
-        super(category);
+    // The recipe has no settings, so a single instance with "unit" codecs is all the serializer needs
+    public static final CraftablePotionCombinationCraftingRecipe INSTANCE = new CraftablePotionCombinationCraftingRecipe();
+    public static final RecipeSerializer<CraftablePotionCombinationCraftingRecipe> SERIALIZER =
+            new RecipeSerializer<>(MapCodec.unit(INSTANCE), StreamCodec.unit(INSTANCE));
+
+    @Override
+    public boolean matches(CraftingInput input, Level level) {
+        return input.items().stream().anyMatch(p -> p.is(Items.POTION) && !p.isEmpty())
+                && input.items().stream().noneMatch(p -> !p.is(Items.POTION) && !p.isEmpty());
     }
 
     @Override
-    public boolean matches(CraftingRecipeInput input, World world) {
-        return input.getStacks().stream().anyMatch(p -> p.isOf(Items.POTION) && !p.isEmpty())
-                && input.getStacks().stream().noneMatch(p -> !p.isOf(Items.POTION) && !p.isEmpty());
-    }
-
-    @Override
-    public ItemStack craft(CraftingRecipeInput inventory, RegistryWrapper.WrapperLookup lookup) {
-        List<StatusEffectInstance> statusEffects = new ArrayList<>();
+    public ItemStack assemble(CraftingInput input) {
+        List<MobEffectInstance> statusEffects = new ArrayList<>();
         int colorR = 0;
         int colorG = 0;
         int colorB = 0;
         int potionCount = 0;
-        ItemStack potion = null;
-        for (int i = 0; i < inventory.size(); i++) {
-            var stack = inventory.getStackInSlot(i);
-            if (stack.isEmpty() || !stack.getComponents().contains(DataComponentTypes.POTION_CONTENTS)) continue;
-            Collection<StatusEffectInstance> collection = new ArrayList<>();
-            stack.get(DataComponentTypes.POTION_CONTENTS).getEffects().iterator().forEachRemaining(collection::add);
-            statusEffects.addAll(collection);
-            int stackColor = stack.get(DataComponentTypes.POTION_CONTENTS).getColor();
-            colorR += stackColor >> 16;
+        ItemStack potion = ItemStack.EMPTY;
+        for (int i = 0; i < input.size(); i++) {
+            var stack = input.getItem(i);
+            var contents = stack.get(DataComponents.POTION_CONTENTS);
+            if (stack.isEmpty() || contents == null) continue;
+            contents.getAllEffects().forEach(statusEffects::add);
+            int stackColor = contents.getColor();
+            // getColor() is ARGB, so mask each channel (the alpha byte used to leak into red)
+            colorR += stackColor >> 16 & 0xFF;
             colorG += stackColor >> 8 & 0xFF;
             colorB += stackColor & 0xFF;
             ++potionCount;
             potion = stack;
         }
-        ItemStack result = potion.copy();
-        result.set(DataComponentTypes.POTION_CONTENTS, new PotionContentsComponent(
-                Optional.empty(), Optional.of((colorR / potionCount << 16) +
-                (colorG / potionCount << 8) +
-                (colorB / potionCount)), statusEffects, Optional.empty()));
+        if (potionCount == 0) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack result = potion.copyWithCount(1);
+        int color = 0xFF000000
+                | (colorR / potionCount << 16)
+                | (colorG / potionCount << 8)
+                | (colorB / potionCount);
+        result.set(DataComponents.POTION_CONTENTS, new PotionContents(
+                Optional.empty(), Optional.of(color), statusEffects, Optional.empty()));
         return result;
     }
 
     @Override
-    public RecipeSerializer<CraftablePotionCombinationCraftingRecipe> getSerializer(){
-        return CraftablePotionCombinationsMod.CRAFTABLE_POTION_COMBINATION;
+    public RecipeSerializer<CraftablePotionCombinationCraftingRecipe> getSerializer() {
+        return SERIALIZER;
     }
 
     @Override
-    public DefaultedList<ItemStack> getRecipeRemainders(CraftingRecipeInput inventory) {
-        DefaultedList<ItemStack> remainder = DefaultedList.of();
+    public NonNullList<ItemStack> getRemainingItems(CraftingInput input) {
+        NonNullList<ItemStack> remainder = NonNullList.withSize(input.size(), ItemStack.EMPTY);
         boolean firstPotion = true;
-        for (int i = 0; i < inventory.size(); i++) {
-            var stack = inventory.getStackInSlot(i);
-            if (stack.isOf(Items.POTION) && !firstPotion) {
-                remainder.add(new ItemStack(Items.GLASS_BOTTLE));
-            } else if (stack.isOf(Items.POTION)) {
-                remainder.add(ItemStack.EMPTY);
+        for (int i = 0; i < input.size(); i++) {
+            if (input.getItem(i).is(Items.POTION)) {
+                if (!firstPotion) {
+                    remainder.set(i, new ItemStack(Items.GLASS_BOTTLE));
+                }
                 firstPotion = false;
-            } else {
-                remainder.add(ItemStack.EMPTY);
             }
         }
         return remainder;
