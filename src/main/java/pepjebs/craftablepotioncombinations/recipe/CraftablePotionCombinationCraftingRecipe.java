@@ -14,8 +14,10 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class CraftablePotionCombinationCraftingRecipe extends CustomRecipe {
 
@@ -26,8 +28,24 @@ public class CraftablePotionCombinationCraftingRecipe extends CustomRecipe {
 
     @Override
     public boolean matches(CraftingInput input, Level level) {
-        return input.items().stream().anyMatch(p -> p.is(Items.POTION) && !p.isEmpty())
-                && input.items().stream().noneMatch(p -> !p.is(Items.POTION) && !p.isEmpty());
+        int potionCount = 0;
+        boolean hasEffect = false;
+        Set<PotionContents> seen = new HashSet<>();
+        for (var stack : input.items()) {
+            if (stack.isEmpty()) continue;
+            if (!stack.is(Items.POTION)) return false;
+            potionCount++;
+            var contents = stack.get(DataComponents.POTION_CONTENTS);
+            if (contents == null) continue;
+            // Two identical potions would just waste one, since the same effect doesn't stack (#3)
+            if (!seen.add(contents)) return false;
+            if (contents.getAllEffects().iterator().hasNext()) {
+                hasEffect = true;
+            }
+        }
+        // Need something to combine (2+ potions) and something to keep (at least one effect),
+        // otherwise e.g. a lone water bottle turns into an effectless "Uncraftable Potion" (#5)
+        return potionCount >= 2 && hasEffect;
     }
 
     @Override

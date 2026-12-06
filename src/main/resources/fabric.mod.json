@@ -10,9 +10,9 @@
     "Pepperoni__Jabroni__"
   ],
   "contact": {
-    "homepage": "https://www.curseforge.com/minecraft/mc-mods/map-atlases",
-    "sources": "https://github.com/Pepperoni-Jabroni/MapAtlases",
-    "issues": "https://github.com/Pepperoni-Jabroni/MapAtlases/issues"
+    "homepage": "https://modrinth.com/mod/craftablepotioncombinations",
+    "sources": "https://github.com/Pepperoni-Jabroni/CraftablePotionCombinations",
+    "issues": "https://github.com/Pepperoni-Jabroni/CraftablePotionCombinations/issues"
   },
 
   "license": "GPL-3.0",
